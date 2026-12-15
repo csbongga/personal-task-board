@@ -4,7 +4,10 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { InstallPwaPrompt } from "@/components/InstallPwaPrompt";
+import {
+  InstallPwaPrompt,
+  InstallPwaTopBanner,
+} from "@/components/InstallPwaPrompt";
 import { Cloud, Database, LayoutGrid, FileText } from "lucide-react";
 
 export interface AppHeaderProps {
@@ -31,7 +34,11 @@ export function AppHeader({ storageMode, rightAction }: AppHeaderProps) {
   const pathname = usePathname() || "/";
 
   return (
-    <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200/90 bg-white/85 dark:border-slate-800 dark:bg-slate-900/85 backdrop-blur-md">
+    <>
+      {/* Mobile Top In-Flow Install Banner (never overlaps cards or FAB, permanently dismissible) */}
+      <InstallPwaTopBanner />
+
+      <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200/90 bg-white/85 dark:border-slate-800 dark:bg-slate-900/85 backdrop-blur-md">
       <div className="w-full px-4 sm:px-6 lg:px-[24px] py-2 sm:py-3">
         {/* Top Row: Brand, Desktop Nav, Actions */}
         <div className="flex items-center justify-between gap-3">
@@ -128,6 +135,7 @@ export function AppHeader({ storageMode, rightAction }: AppHeaderProps) {
         </nav>
       </div>
     </header>
+    </>
   );
 }
 

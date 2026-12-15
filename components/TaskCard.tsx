@@ -108,22 +108,27 @@ export function TaskCard({
           : "hover:brightness-[0.98] dark:hover:brightness-110"
       }`}
     >
-      {/* Top Bar: Category badge & Priority on ONE single non-wrapping line + controls */}
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex flex-nowrap items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-          {/* Category Badge */}
+      {/* Top Bar: Category badge & Priority (always full text, flex-wrap if narrow) + controls */}
+      <div className="flex items-start justify-between gap-1.5">
+        <div
+          data-testid="card-badges"
+          className="flex flex-wrap items-center gap-1.5 flex-1 pt-0.5"
+        >
+          {/* Category Badge (never truncated) */}
           <span
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium min-w-0 shrink whitespace-nowrap ${categoryConf.badgeClass}`}
+            data-testid="category-badge"
+            className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border px-2 py-0.5 text-[11px] font-medium ${categoryConf.badgeClass}`}
             title={categoryConf.label}
           >
             <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${categoryConf.dotClass}`} />
-            <span className="truncate">{categoryConf.shortLabel}</span>
+            <span>{categoryConf.shortLabel}</span>
           </span>
 
-          {/* High Priority Badge (same line, never wraps) */}
+          {/* High Priority Badge (never truncated, wraps cleanly if space is tight) */}
           {task.priority === 1 && (
             <span
-              className="inline-flex shrink-0 whitespace-nowrap items-center rounded-lg border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-900/80 dark:bg-rose-950/60 dark:text-rose-300"
+              data-testid="priority-badge"
+              className="inline-flex shrink-0 whitespace-nowrap items-center rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-900/80 dark:bg-rose-950/60 dark:text-rose-300"
               title="ความสำคัญสูง / ด่วน"
             >
               ด่วน
@@ -210,10 +215,13 @@ export function TaskCard({
       <div className="mt-3">
         {task.status === "waiting" ? (
           <div className="rounded-xl border border-amber-300/80 bg-white/95 dark:bg-slate-900/90 p-3 text-amber-950 dark:border-amber-900/60 dark:text-amber-200 shadow-sm">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+              <div
+                data-testid="waiting-label"
+                className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400"
+              >
                 <Clock className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">รอผล / ค้างพิจารณา</span>
+                <span>รอผล / ค้างพิจารณา</span>
               </div>
               {waitingDays !== null && (
                 <span
@@ -228,7 +236,7 @@ export function TaskCard({
                 </span>
               )}
             </div>
-            <div className="mt-1 text-sm font-bold leading-tight">
+            <div className="mt-1.5 text-sm font-bold leading-snug break-words">
               ⏳ {task.waiting_for || "รอผลพิจารณา"}
             </div>
           </div>
