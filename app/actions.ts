@@ -32,6 +32,14 @@ import {
 } from "@/lib/types";
 
 /**
+ * Revalidates both the Board and Summary routes after any mutation.
+ */
+function revalidateBoardPaths() {
+  revalidatePath("/");
+  revalidatePath("/summary");
+}
+
+/**
  * Helper to record activity safely in Supabase.
  */
 async function recordSupabaseActivity(taskId: string, message: string): Promise<void> {
@@ -189,7 +197,7 @@ export async function seedInitialDataAction(): Promise<BoardDataResponse> {
     result = await seedLocalData();
   }
 
-  revalidatePath("/");
+  revalidateBoardPaths();
   return result;
 }
 
@@ -259,7 +267,7 @@ export async function createTaskAction(input: CreateTaskInput): Promise<Task> {
         .select()
         .single();
 
-      revalidatePath("/");
+      revalidateBoardPaths();
 
       return {
         ...newTask,
@@ -269,13 +277,13 @@ export async function createTaskAction(input: CreateTaskInput): Promise<Task> {
     } catch (err) {
       console.warn("[Actions] Supabase createTask failed, falling back to local:", err);
       const res = await createLocalTask(input);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return res;
     }
   }
 
   const task = await createLocalTask(input);
-  revalidatePath("/");
+  revalidateBoardPaths();
   return task;
 }
 
@@ -349,7 +357,7 @@ export async function updateTaskAction(
         .order("created_at", { ascending: false })
         .limit(10);
 
-      revalidatePath("/");
+      revalidateBoardPaths();
 
       return {
         ...updatedTask,
@@ -359,13 +367,13 @@ export async function updateTaskAction(
     } catch (err) {
       console.warn("[Actions] Supabase updateTask failed, falling back to local:", err);
       const res = await updateLocalTask(taskId, updates, customActivityMessage);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return res;
     }
   }
 
   const task = await updateLocalTask(taskId, updates, customActivityMessage);
-  revalidatePath("/");
+  revalidateBoardPaths();
   return task;
 }
 
@@ -380,18 +388,18 @@ export async function deleteTaskAction(taskId: string): Promise<{ success: boole
       if (error) {
         throw error;
       }
-      revalidatePath("/");
+      revalidateBoardPaths();
       return { success: true };
     } catch (err) {
       console.warn("[Actions] Supabase deleteTask failed, falling back to local:", err);
       const res = await deleteLocalTask(taskId);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return res;
     }
   }
 
   const res = await deleteLocalTask(taskId);
-  revalidatePath("/");
+  revalidateBoardPaths();
   return res;
 }
 
@@ -436,18 +444,18 @@ export async function reorderTasksAction(
         );
       }
 
-      revalidatePath("/");
+      revalidateBoardPaths();
       return { success: true };
     } catch (err) {
       console.warn("[Actions] Supabase reorderTasks failed, falling back to local:", err);
       const res = await reorderLocalTasks(items, movedTaskActivity);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return res;
     }
   }
 
   const res = await reorderLocalTasks(items, movedTaskActivity);
-  revalidatePath("/");
+  revalidateBoardPaths();
   return res;
 }
 
@@ -486,18 +494,18 @@ export async function addStepAction(taskId: string, title: string): Promise<Step
       }
 
       await recordSupabaseActivity(taskId, `เพิ่มขั้นตอน '${cleanTitle}'`);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return step as Step;
     } catch (err) {
       console.warn("[Actions] Supabase addStep failed, falling back to local:", err);
       const res = await addLocalStep(taskId, cleanTitle);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return res;
     }
   }
 
   const res = await addLocalStep(taskId, cleanTitle);
-  revalidatePath("/");
+  revalidateBoardPaths();
   return res;
 }
 
@@ -544,18 +552,18 @@ export async function addBulkStepsAction(
         taskId,
         `เพิ่ม ${cleanTitles.length} ขั้นตอน`
       );
-      revalidatePath("/");
+      revalidateBoardPaths();
       return inserted as Step[];
     } catch (err) {
       console.warn("[Actions] Supabase addBulkSteps failed, falling back to local:", err);
       const res = await addBulkLocalSteps(taskId, cleanTitles);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return res;
     }
   }
 
   const res = await addBulkLocalSteps(taskId, cleanTitles);
-  revalidatePath("/");
+  revalidateBoardPaths();
   return res;
 }
 
@@ -600,18 +608,18 @@ export async function toggleStepAction(
         done ? `ติ๊ก '${step.title}' เสร็จ` : `ยกเลิกติ๊ก '${step.title}'`
       );
 
-      revalidatePath("/");
+      revalidateBoardPaths();
       return { step: step as Step, allStepsDone };
     } catch (err) {
       console.warn("[Actions] Supabase toggleStep failed, falling back to local:", err);
       const res = await toggleLocalStep(stepId, done);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return res;
     }
   }
 
   const res = await toggleLocalStep(stepId, done);
-  revalidatePath("/");
+  revalidateBoardPaths();
   return res;
 }
 
@@ -638,18 +646,18 @@ export async function updateStepTitleAction(
         throw error || new Error("Failed to update step title");
       }
 
-      revalidatePath("/");
+      revalidateBoardPaths();
       return step as Step;
     } catch (err) {
       console.warn("[Actions] Supabase updateStepTitle failed, falling back to local:", err);
       const res = await updateLocalStepTitle(stepId, cleanTitle);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return res;
     }
   }
 
   const res = await updateLocalStepTitle(stepId, cleanTitle);
-  revalidatePath("/");
+  revalidateBoardPaths();
   return res;
 }
 
@@ -664,18 +672,18 @@ export async function deleteStepAction(stepId: string): Promise<{ success: boole
       if (error) {
         throw error;
       }
-      revalidatePath("/");
+      revalidateBoardPaths();
       return { success: true };
     } catch (err) {
       console.warn("[Actions] Supabase deleteStep failed, falling back to local:", err);
       const res = await deleteLocalStep(stepId);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return res;
     }
   }
 
   const res = await deleteLocalStep(stepId);
-  revalidatePath("/");
+  revalidateBoardPaths();
   return res;
 }
 
@@ -699,18 +707,18 @@ export async function reorderStepsAction(
         )
       );
 
-      revalidatePath("/");
+      revalidateBoardPaths();
       return { success: true };
     } catch (err) {
       console.warn("[Actions] Supabase reorderSteps failed, falling back to local:", err);
       const res = await reorderLocalSteps(taskId, items);
-      revalidatePath("/");
+      revalidateBoardPaths();
       return res;
     }
   }
 
   const res = await reorderLocalSteps(taskId, items);
-  revalidatePath("/");
+  revalidateBoardPaths();
   return res;
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Download,
@@ -142,43 +143,46 @@ export function InstallPwaPrompt() {
         <span>ติดตั้งแอป</span>
       </button>
 
-      {/* แบนเนอร์เชิญชวนติดตั้งด้านล่างหน้าจอมือถือ (กดปิดได้) */}
-      {!bannerDismissed && (
-        <div className="md:hidden fixed bottom-20 inset-x-3 z-30 rounded-2xl border border-blue-200/90 bg-white/95 dark:border-blue-800/80 dark:bg-slate-900/95 p-3.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 duration-300">
-          <div className="flex items-center gap-3">
-            <img
-              src="/icon-192.png"
-              alt="งานอาจารย์เปรม"
-              className="w-11 h-11 rounded-xl shrink-0 shadow-sm border border-slate-200/60 dark:border-slate-700"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
-                ติดตั้ง &quot;งานอาจารย์เปรม&quot; ลงมือถือ
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
-                เพิ่มเป็นไอคอนบนหน้าจอโฮม เปิดได้ทันทีเหมือนแอปจริง
-              </p>
+      {/* แบนเนอร์เชิญชวนติดตั้งด้านล่างหน้าจอมือถือ (render ผ่าน Portal ไปยัง document.body เพื่อไม่ให้ถูก backdrop-blur ของ header กักตำแหน่ง fixed) */}
+      {!bannerDismissed &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="md:hidden fixed bottom-20 inset-x-3 z-30 rounded-2xl border border-blue-200/90 bg-white/95 dark:border-blue-800/80 dark:bg-slate-900/95 p-3.5 shadow-xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 duration-300">
+            <div className="flex items-center gap-3">
+              <img
+                src="/icon-192.png"
+                alt="งานอาจารย์เปรม"
+                className="w-11 h-11 rounded-xl shrink-0 shadow-sm border border-slate-200/60 dark:border-slate-700"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate">
+                  ติดตั้ง &quot;งานอาจารย์เปรม&quot; ลงมือถือ
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">
+                  เพิ่มเป็นไอคอนบนหน้าจอโฮม เปิดได้ทันทีเหมือนแอปจริง
+                </p>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleInstallClick}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition active:scale-95"
+                >
+                  กดติดตั้ง
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDismissBanner}
+                  aria-label="ปิดแบนเนอร์ติดตั้งแอป"
+                  className="min-h-[40px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={handleInstallClick}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-sm transition active:scale-95"
-              >
-                กดติดตั้ง
-              </button>
-              <button
-                type="button"
-                onClick={handleDismissBanner}
-                aria-label="ปิดแบนเนอร์ติดตั้งแอป"
-                className="min-h-[40px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* หน้าต่างแนะนำวิธีติดตั้งเป็นไอคอนบนมือถือ (กรณี iOS Safari หรือเบราว์เซอร์ที่ต้องกดผ่านเมนู) */}
       <Dialog.Root open={guideOpen} onOpenChange={setGuideOpen}>

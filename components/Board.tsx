@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback } from "react";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -43,8 +43,7 @@ import {
   reorderStepsAction,
   seedInitialDataAction,
 } from "@/app/actions";
-import { ThemeToggle } from "@/components/ThemeToggle";
-import { InstallPwaPrompt } from "@/components/InstallPwaPrompt";
+import { AppHeader } from "@/components/AppHeader";
 import { SummaryBar } from "@/components/SummaryBar";
 import { FilterBar } from "@/components/FilterBar";
 import { MobileTabs } from "@/components/MobileTabs";
@@ -57,9 +56,6 @@ import {
   Sparkles,
   ClipboardList,
   Loader2,
-  Database,
-  Cloud,
-  CheckCircle2,
 } from "lucide-react";
 
 export interface BoardProps {
@@ -72,6 +68,11 @@ export function Board({ initialData }: BoardProps) {
   const [storageMode] = useState<"supabase" | "local">(
     initialData.storageMode || "local"
   );
+
+  // Sync latest server data when navigating back from /summary
+  useEffect(() => {
+    setTasks(initialData.tasks || []);
+  }, [initialData.tasks]);
 
   // Filters & Tabs
   const [selectedCategory, setSelectedCategory] = useState<TaskCategory | "all">(
@@ -632,49 +633,20 @@ export function Board({ initialData }: BoardProps) {
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans">
-      {/* Sticky Header */}
-      <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200/90 bg-white/80 dark:border-slate-800 dark:bg-slate-900/80 backdrop-blur-md">
-        <div className="w-full px-4 sm:px-6 lg:px-[24px] py-3.5 flex items-center justify-between gap-3">
-          {/* Brand & Subtitle */}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-lg sm:text-xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
-                งานอาจารย์เปรม
-              </h1>
-              <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 bg-slate-100/80 dark:bg-slate-800/60">
-                {storageMode === "supabase" ? (
-                  <>
-                    <Cloud className="w-3 h-3 text-blue-500" />
-                    <span>Supabase</span>
-                  </>
-                ) : (
-                  <>
-                    <Database className="w-3 h-3 text-slate-500" />
-                    <span>Local Demo</span>
-                  </>
-                )}
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              กระดานติดตามงานบทความ ตำรา และงานวิจัย
-            </p>
-          </div>
-
-          {/* Action buttons */}
-          <div className="flex items-center gap-2">
-            <InstallPwaPrompt />
-            <ThemeToggle />
-            <button
-              type="button"
-              onClick={() => setIsNewTaskOpen(true)}
-              className="hidden md:inline-flex min-h-[44px] items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold shadow-sm transition active:scale-95 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-            >
-              <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>เพิ่มงาน</span>
-            </button>
-          </div>
-        </div>
-      </header>
+      {/* Sticky Header with Board & Summary Navigation */}
+      <AppHeader
+        storageMode={storageMode}
+        rightAction={
+          <button
+            type="button"
+            onClick={() => setIsNewTaskOpen(true)}
+            className="hidden md:inline-flex min-h-[44px] items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold shadow-sm transition active:scale-95 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+          >
+            <Plus className="w-4 h-4 stroke-[2.5]" />
+            <span>เพิ่มงาน</span>
+          </button>
+        }
+      />
 
       {/* Main Container */}
       <main className="flex-1 w-full px-4 sm:px-6 lg:px-[24px] py-3 lg:py-4 flex flex-col gap-3.5 lg:min-h-0 lg:overflow-hidden">
