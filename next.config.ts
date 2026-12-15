@@ -25,6 +25,15 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/api/summary",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-store",
+          },
+        ],
+      },
     ];
   },
 };
