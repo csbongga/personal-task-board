@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Task,
@@ -67,21 +67,50 @@ export function TaskDetail({
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [dismissedPrompt, setDismissedPrompt] = useState(false);
 
-  // Sync state whenever task changes
+  // Track currently focused text field so background partial updates never wipe active typing
+  const focusedFieldRef = useRef<"title" | "waiting_for" | "note" | null>(null);
+  const activeTaskIdRef = useRef<string | null>(null);
+
+  // Reset entire form state ONLY when switching to a different task (not on updated_at!)
   useEffect(() => {
-    if (task) {
+    if (task && task.id !== activeTaskIdRef.current) {
+      activeTaskIdRef.current = task.id;
       setTitle(task.title || "");
       setWaitingFor(task.waiting_for || "");
       setNote(task.note || "");
       setIsConfirmingDelete(false);
       setDismissedPrompt(false);
+      focusedFieldRef.current = null;
+    } else if (!task) {
+      activeTaskIdRef.current = null;
+      focusedFieldRef.current = null;
     }
-  }, [task?.id, task?.updated_at]);
+  }, [task]);
+
+  // Sync individual scalar fields from props ONLY when that specific field is not being typed in
+  useEffect(() => {
+    if (task && focusedFieldRef.current !== "title") {
+      setTitle(task.title || "");
+    }
+  }, [task?.id, task?.title]);
+
+  useEffect(() => {
+    if (task && focusedFieldRef.current !== "waiting_for") {
+      setWaitingFor(task.waiting_for || "");
+    }
+  }, [task?.id, task?.waiting_for]);
+
+  useEffect(() => {
+    if (task && focusedFieldRef.current !== "note") {
+      setNote(task.note || "");
+    }
+  }, [task?.id, task?.note]);
 
   if (!task) return null;
 
-  // Auto-save handlers
+  // Auto-save handlers (strictly partial single-field updates)
   const handleTitleBlur = () => {
+    focusedFieldRef.current = null;
     const trimmed = title.trim();
     if (trimmed && trimmed !== task.title) {
       onUpdateTask(task.id, { title: trimmed });
@@ -91,6 +120,7 @@ export function TaskDetail({
   };
 
   const handleWaitingForBlur = () => {
+    focusedFieldRef.current = null;
     const trimmed = waitingFor.trim();
     const currentVal = task.waiting_for || "";
     if (trimmed !== currentVal) {
@@ -99,10 +129,28 @@ export function TaskDetail({
   };
 
   const handleNoteBlur = () => {
+    focusedFieldRef.current = null;
     const currentVal = task.note || "";
     if (note !== currentVal) {
       onUpdateTask(task.id, { note: note || null });
     }
+  };
+
+  // Flush only genuinely dirty fields before closing dialog
+  const handleCloseWithFlush = () => {
+    const trimmedTitle = title.trim();
+    if (trimmedTitle && trimmedTitle !== task.title) {
+      onUpdateTask(task.id, { title: trimmedTitle });
+    }
+    const trimmedWaiting = waitingFor.trim();
+    if (trimmedWaiting !== (task.waiting_for || "")) {
+      onUpdateTask(task.id, { waiting_for: trimmedWaiting || null });
+    }
+    if (note !== (task.note || "")) {
+      onUpdateTask(task.id, { note: note || null });
+    }
+    focusedFieldRef.current = null;
+    onClose();
   };
 
   const handleCategoryChange = (cat: TaskCategory) => {
@@ -139,7 +187,7 @@ export function TaskDetail({
     .slice(0, 10);
 
   return (
-    <Dialog.Root open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
+    <Dialog.Root open={open} onOpenChange={(isOpen) => !isOpen && handleCloseWithFlush()}>
       <Dialog.Portal>
         {/* Backdrop */}
         <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm animate-in fade-in-0 duration-200" />
@@ -234,6 +282,9 @@ export function TaskDetail({
                 id="task-title"
                 type="text"
                 value={title}
+                onFocus={() => {
+                  focusedFieldRef.current = "title";
+                }}
                 onChange={(e) => setTitle(e.target.value)}
                 onBlur={handleTitleBlur}
                 onKeyDown={(e) => {
@@ -344,6 +395,9 @@ export function TaskDetail({
                   id="waiting-for-input"
                   type="text"
                   value={waitingFor}
+                  onFocus={() => {
+                    focusedFieldRef.current = "waiting_for";
+                  }}
                   onChange={(e) => setWaitingFor(e.target.value)}
                   onBlur={handleWaitingForBlur}
                   onKeyDown={(e) => {
@@ -381,6 +435,9 @@ export function TaskDetail({
                 id="task-note-textarea"
                 rows={3}
                 value={note}
+                onFocus={() => {
+                  focusedFieldRef.current = "note";
+                }}
                 onChange={(e) => setNote(e.target.value)}
                 onBlur={handleNoteBlur}
                 placeholder="จดบันทึกลิ้งก์งาน รายละเอียด หรือข้อคิดเห็นเพิ่มเติมที่นี่ (บันทึกอัตโนมัติ)..."

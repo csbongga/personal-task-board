@@ -116,7 +116,7 @@ async function fetchSupabaseBoardData(): Promise<BoardDataResponse> {
       .from("activity")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(300),
+      .limit(1000),
   ]);
 
   if (tasksRes.error) {
@@ -128,9 +128,9 @@ async function fetchSupabaseBoardData(): Promise<BoardDataResponse> {
       .filter((s) => s.task_id === t.id)
       .sort((a, b) => a.position - b.position);
 
-    const taskActivities = (activitiesRes.data || [])
-      .filter((a) => a.task_id === t.id)
-      .slice(0, 10);
+    const taskActivities = (activitiesRes.data || []).filter(
+      (a) => a.task_id === t.id
+    );
 
     return {
       id: t.id,
@@ -288,36 +288,60 @@ export async function createTaskAction(input: CreateTaskInput): Promise<Task> {
 }
 
 /**
- * Action: Update an existing task.
+ * Extracts strictly defined scalar fields from UpdateTaskInput for safe partial updates.
+ */
+function pickPartialTaskUpdates(updates: UpdateTaskInput): UpdateTaskInput {
+  const partial: UpdateTaskInput = {};
+  if (updates.title !== undefined) partial.title = updates.title;
+  if (updates.category !== undefined) partial.category = updates.category;
+  if (updates.status !== undefined) partial.status = updates.status;
+  if (updates.waiting_for !== undefined) partial.waiting_for = updates.waiting_for;
+  if (updates.priority !== undefined) partial.priority = updates.priority;
+  if (updates.due_date !== undefined) partial.due_date = updates.due_date;
+  if (updates.note !== undefined) partial.note = updates.note;
+  if (updates.position !== undefined) partial.position = updates.position;
+  return partial;
+}
+
+export type PartialTaskUpdateResult = Omit<Task, "steps">;
+
+/**
+ * Action: Partially update an existing task (strictly updates only changed scalar fields,
+ * never touches or returns steps so concurrent step edits cannot be clobbered).
  */
 export async function updateTaskAction(
   taskId: string,
   updates: UpdateTaskInput,
   customActivityMessage?: string
-): Promise<Task> {
+): Promise<PartialTaskUpdateResult> {
+  const partialUpdates = pickPartialTaskUpdates(updates);
+
   if (isSupabaseConfigured()) {
     try {
       const supabase = getSupabaseAdmin();
 
-      // Retrieve current state to compare status / waiting_for
+      // Retrieve minimal current fields needed for activity diff
       const { data: currentTask } = await supabase
         .from("tasks")
-        .select("*")
+        .select("status, waiting_for")
         .eq("id", taskId)
         .single();
 
       let activityMsg = customActivityMessage;
       if (!activityMsg && currentTask) {
-        if (updates.status && updates.status !== currentTask.status) {
-          const fromLabel = STATUS_CONFIG[currentTask.status as TaskStatus]?.label || currentTask.status;
-          const toLabel = STATUS_CONFIG[updates.status]?.label || updates.status;
+        if (partialUpdates.status && partialUpdates.status !== currentTask.status) {
+          const fromLabel =
+            STATUS_CONFIG[currentTask.status as TaskStatus]?.label ||
+            currentTask.status;
+          const toLabel =
+            STATUS_CONFIG[partialUpdates.status]?.label || partialUpdates.status;
           activityMsg = `ย้ายจาก ${fromLabel} → ${toLabel}`;
         } else if (
-          updates.waiting_for !== undefined &&
-          updates.waiting_for !== currentTask.waiting_for
+          partialUpdates.waiting_for !== undefined &&
+          partialUpdates.waiting_for !== currentTask.waiting_for
         ) {
-          activityMsg = updates.waiting_for
-            ? `อัปเดตผู้รอผล: ${updates.waiting_for}`
+          activityMsg = partialUpdates.waiting_for
+            ? `อัปเดตผู้รอผล: ${partialUpdates.waiting_for}`
             : "ยกเลิกการรอผล";
         } else {
           activityMsg = "แก้ไขข้อมูลงาน";
@@ -327,7 +351,7 @@ export async function updateTaskAction(
       const { data: updatedTask, error: updateError } = await supabase
         .from("tasks")
         .update({
-          ...updates,
+          ...partialUpdates,
           updated_at: new Date().toISOString(),
         })
         .eq("id", taskId)
@@ -342,39 +366,46 @@ export async function updateTaskAction(
         await recordSupabaseActivity(taskId, activityMsg);
       }
 
-      // Fetch task steps
-      const { data: steps } = await supabase
-        .from("steps")
-        .select("*")
-        .eq("task_id", taskId)
-        .order("position", { ascending: true });
-
-      // Fetch task activities
+      // Fetch task activities (enough history for waiting-days calculation + UI)
       const { data: activities } = await supabase
         .from("activity")
         .select("*")
         .eq("task_id", taskId)
         .order("created_at", { ascending: false })
-        .limit(10);
+        .limit(50);
 
       revalidateBoardPaths();
 
       return {
-        ...updatedTask,
-        steps: (steps as Step[]) || [],
+        ...(updatedTask as Omit<Task, "steps">),
         activities: (activities as Activity[]) || [],
       };
     } catch (err) {
-      console.warn("[Actions] Supabase updateTask failed, falling back to local:", err);
-      const res = await updateLocalTask(taskId, updates, customActivityMessage);
+      console.warn(
+        "[Actions] Supabase updateTask failed, falling back to local:",
+        err
+      );
+      const res = await updateLocalTask(
+        taskId,
+        partialUpdates,
+        customActivityMessage
+      );
       revalidateBoardPaths();
-      return res;
+      const { steps: _ignoredSteps, ...rest } = res;
+      void _ignoredSteps;
+      return rest;
     }
   }
 
-  const task = await updateLocalTask(taskId, updates, customActivityMessage);
+  const task = await updateLocalTask(
+    taskId,
+    partialUpdates,
+    customActivityMessage
+  );
   revalidateBoardPaths();
-  return task;
+  const { steps: _ignoredSteps, ...rest } = task;
+  void _ignoredSteps;
+  return rest;
 }
 
 /**

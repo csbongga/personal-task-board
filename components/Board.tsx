@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback, useRef } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -25,24 +25,16 @@ import {
   TaskCategory,
   TaskStatus,
   CreateTaskInput,
-  UpdateTaskInput,
   ReorderTasksItem,
   DESKTOP_COLUMNS,
   STATUS_CONFIG,
 } from "@/lib/types";
 import {
   createTaskAction,
-  updateTaskAction,
-  deleteTaskAction,
   reorderTasksAction,
-  addStepAction,
-  addBulkStepsAction,
-  toggleStepAction,
-  updateStepTitleAction,
-  deleteStepAction,
-  reorderStepsAction,
   seedInitialDataAction,
 } from "@/app/actions";
+import { useTaskMutations } from "@/lib/use-task-mutations";
 import { AppHeader } from "@/components/AppHeader";
 import { SummaryBar } from "@/components/SummaryBar";
 import { FilterBar } from "@/components/FilterBar";
@@ -69,17 +61,23 @@ export function Board({ initialData }: BoardProps) {
     initialData.storageMode || "local"
   );
 
-  // Sync latest server data when navigating back from /summary
-  useEffect(() => {
-    setTasks(initialData.tasks || []);
-  }, [initialData.tasks]);
-
   // Filters & Tabs
   const [selectedCategory, setSelectedCategory] = useState<TaskCategory | "all">(
     "all"
   );
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMobileTab, setActiveMobileTab] = useState<TaskStatus>("doing");
+
+  // Column jump/highlight state from top SummaryBar stat cards
+  const [expandSignal, setExpandSignal] = useState<{
+    status: TaskStatus;
+    seq: number;
+  } | null>(null);
+  const [highlightedStatus, setHighlightedStatus] = useState<TaskStatus | null>(
+    null
+  );
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mobileBoardRef = useRef<HTMLDivElement | null>(null);
 
   // Dialogs & Selection
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -181,294 +179,77 @@ export function Board({ initialData }: BoardProps) {
     setShowCompletePromptForTaskId(null);
   }, []);
 
-  // Quick Move Status
-  const handleMoveStatus = useCallback(
-    async (task: Task, newStatus: TaskStatus) => {
-      if (task.status === newStatus) return;
+  // Jump to status column (Desktop) or switch status tab (Mobile) from top SummaryBar
+  const handleSelectStatusFromStats = useCallback((status: TaskStatus) => {
+    setActiveMobileTab(status);
+    setExpandSignal({ status, seq: Date.now() });
+    setHighlightedStatus(status);
 
-      const prevTasks = [...tasks];
-      // Optimistic update
-      setTasks((current) =>
-        current.map((t) =>
-          t.id === task.id ? { ...t, status: newStatus, updated_at: new Date().toISOString() } : t
-        )
-      );
+    if (highlightTimerRef.current) {
+      clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = setTimeout(() => {
+      setHighlightedStatus(null);
+    }, 1300);
 
-      try {
-        await updateTaskAction(task.id, { status: newStatus });
-        toast.success(`ย้ายไป "${STATUS_CONFIG[newStatus].label}" แล้ว`);
-      } catch (err) {
-        console.error("Failed to move status:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถย้ายสถานะได้ กรุณาลองใหม่อีกครั้ง");
-      }
-    },
-    [tasks]
-  );
+    // On mobile (< 768px), ensure the status tabs & task cards are scrolled into view
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      requestAnimationFrame(() => {
+        mobileBoardRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+    }
+  }, []);
 
-  // Toggle Next Step from Card
+  const handleAllStepsDonePrompt = useCallback((task: Task) => {
+    setShowCompletePromptForTaskId(task.id);
+  }, []);
+
+  // Concurrency-safe partial task updates & serialized per-task step mutations
+  const {
+    handleUpdateTask,
+    handleMoveStatus,
+    handleDeleteTask,
+    handleToggleStep,
+    handleAddStep,
+    handleAddBulkSteps,
+    handleUpdateStepTitle,
+    handleDeleteStep,
+    handleReorderSteps,
+  } = useTaskMutations({
+    tasks,
+    setTasks,
+    onAllStepsDone: handleAllStepsDonePrompt,
+    onTaskDeleted: handleCloseDetail,
+  });
+
+  // Toggle Next Step directly from Card (uses same serialized step queue)
   const handleToggleNextStep = useCallback(
     async (task: Task, step: Step) => {
-      const prevTasks = [...tasks];
-      const nextDone = true;
-      const now = new Date().toISOString();
-
-      // Optimistically update
-      setTasks((current) =>
-        current.map((t) => {
-          if (t.id !== task.id) return t;
-          const updatedSteps = (t.steps || []).map((s) =>
-            s.id === step.id ? { ...s, done: nextDone, done_at: now } : s
-          );
-          return { ...t, steps: updatedSteps };
-        })
+      const remainingOtherSteps = (task.steps || []).filter(
+        (s) => s.id !== step.id && !s.done
       );
+      const willCompleteAll =
+        (task.steps || []).length > 0 && remainingOtherSteps.length === 0;
 
-      try {
-        const { allStepsDone } = await toggleStepAction(step.id, nextDone);
+      await handleToggleStep(task, step, true);
 
-        // Check if all steps done and prompt if not in done
-        if (allStepsDone && task.status !== "done") {
-          toast.success(`ติ๊ก "${step.title}" เสร็จแล้ว`, {
-            description: "🎉 ทำครบทุกขั้นตอนแล้ว! ย้ายงานนี้ไป 'เสร็จแล้ว' ไหม?",
-            action: {
-              label: "ย้ายไป เสร็จแล้ว",
-              onClick: () => handleMoveStatus(task, "done"),
-            },
-            duration: 6500,
-          });
-        } else {
-          toast.success(`ติ๊ก "${step.title}" เสร็จแล้ว`);
-        }
-      } catch (err) {
-        console.error("Failed to toggle next step:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถบันทึกขั้นตอนได้");
+      if (willCompleteAll && task.status !== "done") {
+        toast.success(`ติ๊ก "${step.title}" เสร็จแล้ว`, {
+          description: "🎉 ทำครบทุกขั้นตอนแล้ว! ย้ายงานนี้ไป 'เสร็จแล้ว' ไหม?",
+          action: {
+            label: "ย้ายไป เสร็จแล้ว",
+            onClick: () => handleMoveStatus(task, "done"),
+          },
+          duration: 6500,
+        });
+      } else {
+        toast.success(`ติ๊ก "${step.title}" เสร็จแล้ว`);
       }
     },
-    [tasks, handleMoveStatus]
-  );
-
-  // Detail Modal: Step Toggle
-  const handleToggleStep = useCallback(
-    async (task: Task, step: Step, done: boolean) => {
-      const prevTasks = [...tasks];
-      const now = new Date().toISOString();
-
-      setTasks((current) =>
-        current.map((t) => {
-          if (t.id !== task.id) return t;
-          const updatedSteps = (t.steps || []).map((s) =>
-            s.id === step.id ? { ...s, done, done_at: done ? now : null } : s
-          );
-          return { ...t, steps: updatedSteps };
-        })
-      );
-
-      try {
-        const { allStepsDone } = await toggleStepAction(step.id, done);
-        if (done && allStepsDone && task.status !== "done") {
-          setShowCompletePromptForTaskId(task.id);
-        }
-      } catch (err) {
-        console.error("Failed to toggle step:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถเปลี่ยนสถานะขั้นตอนได้");
-      }
-    },
-    [tasks]
-  );
-
-  // Detail Modal: Add Step
-  const handleAddStep = useCallback(
-    async (taskId: string, title: string) => {
-      const prevTasks = [...tasks];
-      const tempId = `temp-${Date.now()}`;
-      const tempStep: Step = {
-        id: tempId,
-        task_id: taskId,
-        title,
-        done: false,
-        done_at: null,
-        position: 9999,
-      };
-
-      setTasks((current) =>
-        current.map((t) =>
-          t.id === taskId
-            ? { ...t, steps: [...(t.steps || []), tempStep] }
-            : t
-        )
-      );
-
-      try {
-        const createdStep = await addStepAction(taskId, title);
-        setTasks((current) =>
-          current.map((t) => {
-            if (t.id !== taskId) return t;
-            return {
-              ...t,
-              steps: (t.steps || []).map((s) =>
-                s.id === tempId ? createdStep : s
-              ),
-            };
-          })
-        );
-        toast.success(`เพิ่มขั้นตอน "${title}" แล้ว`);
-      } catch (err) {
-        console.error("Failed to add step:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถเพิ่มขั้นตอนได้");
-      }
-    },
-    [tasks]
-  );
-
-  // Detail Modal: Add Bulk Steps
-  const handleAddBulkSteps = useCallback(
-    async (taskId: string, titles: string[]) => {
-      const prevTasks = [...tasks];
-
-      try {
-        const createdSteps = await addBulkStepsAction(taskId, titles);
-        setTasks((current) =>
-          current.map((t) => {
-            if (t.id !== taskId) return t;
-            return {
-              ...t,
-              steps: [...(t.steps || []), ...createdSteps],
-            };
-          })
-        );
-        toast.success(`เพิ่ม ${titles.length} ขั้นตอนสำเร็จแล้ว`);
-      } catch (err) {
-        console.error("Failed to add bulk steps:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถเพิ่มขั้นตอนเป็นชุดได้");
-      }
-    },
-    [tasks]
-  );
-
-  // Detail Modal: Update Step Title
-  const handleUpdateStepTitle = useCallback(
-    async (taskId: string, stepId: string, title: string) => {
-      const prevTasks = [...tasks];
-
-      setTasks((current) =>
-        current.map((t) => {
-          if (t.id !== taskId) return t;
-          return {
-            ...t,
-            steps: (t.steps || []).map((s) =>
-              s.id === stepId ? { ...s, title } : s
-            ),
-          };
-        })
-      );
-
-      try {
-        await updateStepTitleAction(stepId, title);
-      } catch (err) {
-        console.error("Failed to update step title:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถแก้ไขชื่อขั้นตอนได้");
-      }
-    },
-    [tasks]
-  );
-
-  // Detail Modal: Delete Step
-  const handleDeleteStep = useCallback(
-    async (taskId: string, stepId: string) => {
-      const prevTasks = [...tasks];
-
-      setTasks((current) =>
-        current.map((t) => {
-          if (t.id !== taskId) return t;
-          return {
-            ...t,
-            steps: (t.steps || []).filter((s) => s.id !== stepId),
-          };
-        })
-      );
-
-      try {
-        await deleteStepAction(stepId);
-        toast.success("ลบขั้นตอนแล้ว");
-      } catch (err) {
-        console.error("Failed to delete step:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถลบขั้นตอนได้");
-      }
-    },
-    [tasks]
-  );
-
-  // Detail Modal: Reorder Steps
-  const handleReorderSteps = useCallback(
-    async (taskId: string, newSteps: Step[]) => {
-      const prevTasks = [...tasks];
-
-      setTasks((current) =>
-        current.map((t) => (t.id === taskId ? { ...t, steps: newSteps } : t))
-      );
-
-      try {
-        await reorderStepsAction(
-          taskId,
-          newSteps.map((s, idx) => ({ id: s.id, position: idx }))
-        );
-      } catch (err) {
-        console.error("Failed to reorder steps:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถบันทึกลำดับขั้นตอนได้");
-      }
-    },
-    [tasks]
-  );
-
-  // Detail Modal: Update Task
-  const handleUpdateTask = useCallback(
-    async (taskId: string, updates: UpdateTaskInput) => {
-      const prevTasks = [...tasks];
-
-      setTasks((current) =>
-        current.map((t) => (t.id === taskId ? { ...t, ...updates } : t))
-      );
-
-      try {
-        const updated = await updateTaskAction(taskId, updates);
-        setTasks((current) =>
-          current.map((t) => (t.id === taskId ? { ...t, ...updated } : t))
-        );
-      } catch (err) {
-        console.error("Failed to update task:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถบันทึกข้อมูลงานได้");
-      }
-    },
-    [tasks]
-  );
-
-  // Detail Modal: Delete Task
-  const handleDeleteTask = useCallback(
-    async (taskId: string) => {
-      const prevTasks = [...tasks];
-
-      setTasks((current) => current.filter((t) => t.id !== taskId));
-      handleCloseDetail();
-
-      try {
-        await deleteTaskAction(taskId);
-        toast.success("ลบงานเรียบร้อยแล้ว");
-      } catch (err) {
-        console.error("Failed to delete task:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถลบงานได้");
-      }
-    },
-    [tasks, handleCloseDetail]
+    [handleToggleStep, handleMoveStatus]
   );
 
   // Create Task: opens task detail immediately upon creation
@@ -601,14 +382,37 @@ export function Board({ initialData }: BoardProps) {
 
     const fromStatus = originalStatus || activeTask.status;
     const isStatusChanged = fromStatus !== finalStatus;
+    const nowIso = new Date().toISOString();
 
-    // Update state
+    // Update state (and optimistically record status transition activity for waiting-days accuracy)
     setTasks((current) => {
       const updatedMap = new Map(
-        reorderedColumn.map((task, index) => [
-          task.id,
-          { ...task, status: finalStatus, position: index },
-        ])
+        reorderedColumn.map((task, index) => {
+          if (task.id === activeTask.id && isStatusChanged) {
+            const fromLabel = STATUS_CONFIG[fromStatus]?.label || fromStatus;
+            const toLabel = STATUS_CONFIG[finalStatus]?.label || finalStatus;
+            const moveActivity = {
+              id: `temp-drag-${Date.now()}`,
+              task_id: task.id,
+              message: `ย้ายจาก ${fromLabel} → ${toLabel}`,
+              created_at: nowIso,
+            };
+            return [
+              task.id,
+              {
+                ...task,
+                status: finalStatus,
+                position: index,
+                updated_at: nowIso,
+                activities: [moveActivity, ...(task.activities || [])],
+              },
+            ];
+          }
+          return [
+            task.id,
+            { ...task, status: finalStatus, position: index },
+          ];
+        })
       );
       return current.map((t) => updatedMap.get(t.id) || t);
     });
@@ -649,10 +453,14 @@ export function Board({ initialData }: BoardProps) {
       />
 
       {/* Main Container */}
-      <main className="flex-1 w-full px-4 sm:px-6 lg:px-[24px] py-3 lg:py-4 flex flex-col gap-3.5 lg:min-h-0 lg:overflow-hidden">
-        {/* Summary Metric Cards */}
+      <main className="flex-1 w-full px-4 sm:px-6 lg:px-[24px] py-2.5 sm:py-3 lg:py-4 flex flex-col gap-2 sm:gap-3.5 lg:min-h-0 lg:overflow-hidden">
+        {/* Summary Metric Cards (clickable to jump to column/tab) */}
         <div className="shrink-0">
-          <SummaryBar tasks={tasks} />
+          <SummaryBar
+            tasks={tasks}
+            onSelectStatus={handleSelectStatusFromStats}
+            activeStatus={activeMobileTab}
+          />
         </div>
 
         {/* Category Filter & Search Bar */}
@@ -736,6 +544,8 @@ export function Board({ initialData }: BoardProps) {
                       onToggleNextStep={handleToggleNextStep}
                       onMoveStatus={handleMoveStatus}
                       defaultCollapsed={status === "done"}
+                      expandSignal={expandSignal}
+                      isHighlighted={highlightedStatus === status}
                     />
                   );
                 })}
@@ -761,7 +571,7 @@ export function Board({ initialData }: BoardProps) {
 
         {/* Mobile View (< 768px) */}
         {tasks.length > 0 && (
-          <div className="block md:hidden space-y-4">
+          <div ref={mobileBoardRef} className="block md:hidden space-y-2.5">
             {/* Mobile Tab Selector */}
             <MobileTabs
               activeTab={activeMobileTab}
@@ -770,7 +580,7 @@ export function Board({ initialData }: BoardProps) {
             />
 
             {/* List of Tasks for Selected Tab */}
-            <div className="space-y-3 pt-1">
+            <div className="space-y-3 pt-0.5 pb-20">
               {filteredTasks
                 .filter((t) => t.status === activeMobileTab)
                 .sort((a, b) => a.position - b.position)

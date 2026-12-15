@@ -127,12 +127,11 @@ async function saveDB(data: LocalDBData): Promise<void> {
 export async function getLocalBoardData(): Promise<BoardDataResponse> {
   const db = await loadDB();
 
-  // Attach up to 10 latest activities to each task and sort steps by position ASC
+  // Attach activities to each task and sort steps by position ASC
   const formattedTasks: Task[] = db.tasks.map((task) => {
     const taskActivities = db.activities
       .filter((a) => a.task_id === task.id)
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-      .slice(0, 10);
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
     const sortedSteps = [...(task.steps || [])].sort((a, b) => a.position - b.position);
 
@@ -251,9 +250,20 @@ export async function updateLocalTask(
     }
   }
 
+  // Apply strictly defined scalar fields (partial update)
+  const partial: Partial<Task> = {};
+  if (updates.title !== undefined) partial.title = updates.title;
+  if (updates.category !== undefined) partial.category = updates.category;
+  if (updates.status !== undefined) partial.status = updates.status;
+  if (updates.waiting_for !== undefined) partial.waiting_for = updates.waiting_for;
+  if (updates.priority !== undefined) partial.priority = updates.priority;
+  if (updates.due_date !== undefined) partial.due_date = updates.due_date;
+  if (updates.note !== undefined) partial.note = updates.note;
+  if (updates.position !== undefined) partial.position = updates.position;
+
   const updatedTask: Task = {
     ...current,
-    ...updates,
+    ...partial,
     updated_at: now,
   };
 
@@ -267,7 +277,7 @@ export async function updateLocalTask(
       created_at: now,
     };
     db.activities.unshift(activity);
-    updatedTask.activities = [activity, ...(current.activities || [])].slice(0, 10);
+    updatedTask.activities = [activity, ...(current.activities || [])];
   }
 
   await saveDB(db);

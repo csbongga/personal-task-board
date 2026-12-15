@@ -31,7 +31,7 @@ export function MobileTabs({
               role="tab"
               onClick={() => onSelectTab(status)}
               aria-selected={isActive}
-              className={`relative flex min-h-[48px] flex-col items-center justify-center rounded-xl px-1 py-1.5 transition-all focus:outline-none focus:ring-2 focus:ring-blue-600/30 ${
+              className={`relative flex min-h-[42px] flex-col items-center justify-center rounded-xl px-1 py-1 transition-all focus:outline-none focus:ring-2 focus:ring-blue-600/30 ${
                 isActive
                   ? "bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white"
                   : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"

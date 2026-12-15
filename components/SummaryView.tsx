@@ -6,8 +6,6 @@ import { toast } from "sonner";
 import {
   BoardDataResponse,
   Task,
-  Step,
-  UpdateTaskInput,
   CATEGORY_CONFIG,
 } from "@/lib/types";
 import {
@@ -16,17 +14,8 @@ import {
   formatThaiDateTimeFullBE,
   ObservationKind,
 } from "@/lib/summary";
-import {
-  getBoardDataAction,
-  updateTaskAction,
-  deleteTaskAction,
-  toggleStepAction,
-  addStepAction,
-  addBulkStepsAction,
-  updateStepTitleAction,
-  deleteStepAction,
-  reorderStepsAction,
-} from "@/app/actions";
+import { getBoardDataAction } from "@/app/actions";
+import { useTaskMutations } from "@/lib/use-task-mutations";
 import { AppHeader } from "@/components/AppHeader";
 import { TaskDetail } from "@/components/TaskDetail";
 import {
@@ -81,13 +70,6 @@ export function SummaryView({ initialData, fetchedAt }: SummaryViewProps) {
   const isDetailOpenRef = useRef(false);
   isDetailOpenRef.current = isDetailOpen;
   const lastRefreshMsRef = useRef<number>(Date.now());
-
-  // Sync if server passes fresh props on navigation
-  useEffect(() => {
-    setTasks(initialData.tasks || []);
-    setLastUpdatedAt(fetchedAt);
-    lastRefreshMsRef.current = Date.now();
-  }, [initialData.tasks, fetchedAt]);
 
   // Refresh latest tasks from Supabase / local store
   const refreshData = useCallback(async (showToast = false) => {
@@ -185,230 +167,31 @@ export function SummaryView({ initialData, fetchedAt }: SummaryViewProps) {
     }
   }, [plainTextSummary]);
 
-  // TaskDetail mutation handlers (identical semantics to Board.tsx)
-  const handleUpdateTask = useCallback(
-    async (taskId: string, updates: UpdateTaskInput) => {
-      const prevTasks = [...tasks];
-      const nowIso = new Date().toISOString();
+  // Concurrency-safe partial task & serialized step mutation handlers
+  const handleMutated = useCallback((isoNow: string) => {
+    setLastUpdatedAt(isoNow);
+  }, []);
 
-      setTasks((current) =>
-        current.map((t) =>
-          t.id === taskId ? { ...t, ...updates, updated_at: nowIso } : t
-        )
-      );
-      setLastUpdatedAt(nowIso);
+  const handleAllStepsDonePrompt = useCallback((task: Task) => {
+    setShowCompletePromptForTaskId(task.id);
+  }, []);
 
-      try {
-        const updated = await updateTaskAction(taskId, updates);
-        setTasks((current) =>
-          current.map((t) => (t.id === taskId ? { ...t, ...updated } : t))
-        );
-        setLastUpdatedAt(new Date().toISOString());
-      } catch (err) {
-        console.error("Failed to update task:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถบันทึกข้อมูลงานได้");
-      }
-    },
-    [tasks]
-  );
-
-  const handleDeleteTask = useCallback(
-    async (taskId: string) => {
-      const prevTasks = [...tasks];
-
-      setTasks((current) => current.filter((t) => t.id !== taskId));
-      handleCloseDetail();
-      setLastUpdatedAt(new Date().toISOString());
-
-      try {
-        await deleteTaskAction(taskId);
-        toast.success("ลบงานเรียบร้อยแล้ว");
-      } catch (err) {
-        console.error("Failed to delete task:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถลบงานได้");
-      }
-    },
-    [tasks, handleCloseDetail]
-  );
-
-  const handleToggleStep = useCallback(
-    async (task: Task, step: Step, done: boolean) => {
-      const prevTasks = [...tasks];
-      const nowIso = new Date().toISOString();
-
-      setTasks((current) =>
-        current.map((t) => {
-          if (t.id !== task.id) return t;
-          const updatedSteps = (t.steps || []).map((s) =>
-            s.id === step.id ? { ...s, done, done_at: done ? nowIso : null } : s
-          );
-          return { ...t, steps: updatedSteps };
-        })
-      );
-      setLastUpdatedAt(nowIso);
-
-      try {
-        const { allStepsDone } = await toggleStepAction(step.id, done);
-        if (done && allStepsDone && task.status !== "done") {
-          setShowCompletePromptForTaskId(task.id);
-        }
-      } catch (err) {
-        console.error("Failed to toggle step:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถเปลี่ยนสถานะขั้นตอนได้");
-      }
-    },
-    [tasks]
-  );
-
-  const handleAddStep = useCallback(
-    async (taskId: string, title: string) => {
-      const prevTasks = [...tasks];
-      const tempId = `temp-${Date.now()}`;
-      const tempStep: Step = {
-        id: tempId,
-        task_id: taskId,
-        title,
-        done: false,
-        done_at: null,
-        position: 9999,
-      };
-
-      setTasks((current) =>
-        current.map((t) =>
-          t.id === taskId ? { ...t, steps: [...(t.steps || []), tempStep] } : t
-        )
-      );
-
-      try {
-        const createdStep = await addStepAction(taskId, title);
-        setTasks((current) =>
-          current.map((t) => {
-            if (t.id !== taskId) return t;
-            return {
-              ...t,
-              steps: (t.steps || []).map((s) =>
-                s.id === tempId ? createdStep : s
-              ),
-            };
-          })
-        );
-        setLastUpdatedAt(new Date().toISOString());
-        toast.success(`เพิ่มขั้นตอน "${title}" แล้ว`);
-      } catch (err) {
-        console.error("Failed to add step:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถเพิ่มขั้นตอนได้");
-      }
-    },
-    [tasks]
-  );
-
-  const handleAddBulkSteps = useCallback(
-    async (taskId: string, titles: string[]) => {
-      const prevTasks = [...tasks];
-
-      try {
-        const createdSteps = await addBulkStepsAction(taskId, titles);
-        setTasks((current) =>
-          current.map((t) => {
-            if (t.id !== taskId) return t;
-            return {
-              ...t,
-              steps: [...(t.steps || []), ...createdSteps],
-            };
-          })
-        );
-        setLastUpdatedAt(new Date().toISOString());
-        toast.success(`เพิ่ม ${titles.length} ขั้นตอนสำเร็จแล้ว`);
-      } catch (err) {
-        console.error("Failed to add bulk steps:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถเพิ่มขั้นตอนเป็นชุดได้");
-      }
-    },
-    [tasks]
-  );
-
-  const handleUpdateStepTitle = useCallback(
-    async (taskId: string, stepId: string, title: string) => {
-      const prevTasks = [...tasks];
-
-      setTasks((current) =>
-        current.map((t) => {
-          if (t.id !== taskId) return t;
-          return {
-            ...t,
-            steps: (t.steps || []).map((s) =>
-              s.id === stepId ? { ...s, title } : s
-            ),
-          };
-        })
-      );
-
-      try {
-        await updateStepTitleAction(stepId, title);
-        setLastUpdatedAt(new Date().toISOString());
-      } catch (err) {
-        console.error("Failed to update step title:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถแก้ไขชื่อขั้นตอนได้");
-      }
-    },
-    [tasks]
-  );
-
-  const handleDeleteStep = useCallback(
-    async (taskId: string, stepId: string) => {
-      const prevTasks = [...tasks];
-
-      setTasks((current) =>
-        current.map((t) => {
-          if (t.id !== taskId) return t;
-          return {
-            ...t,
-            steps: (t.steps || []).filter((s) => s.id !== stepId),
-          };
-        })
-      );
-
-      try {
-        await deleteStepAction(stepId);
-        setLastUpdatedAt(new Date().toISOString());
-        toast.success("ลบขั้นตอนแล้ว");
-      } catch (err) {
-        console.error("Failed to delete step:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถลบขั้นตอนได้");
-      }
-    },
-    [tasks]
-  );
-
-  const handleReorderSteps = useCallback(
-    async (taskId: string, newSteps: Step[]) => {
-      const prevTasks = [...tasks];
-
-      setTasks((current) =>
-        current.map((t) => (t.id === taskId ? { ...t, steps: newSteps } : t))
-      );
-
-      try {
-        await reorderStepsAction(
-          taskId,
-          newSteps.map((s, idx) => ({ id: s.id, position: idx }))
-        );
-        setLastUpdatedAt(new Date().toISOString());
-      } catch (err) {
-        console.error("Failed to reorder steps:", err);
-        setTasks(prevTasks);
-        toast.error("ไม่สามารถบันทึกลำดับขั้นตอนได้");
-      }
-    },
-    [tasks]
-  );
+  const {
+    handleUpdateTask,
+    handleDeleteTask,
+    handleToggleStep,
+    handleAddStep,
+    handleAddBulkSteps,
+    handleUpdateStepTitle,
+    handleDeleteStep,
+    handleReorderSteps,
+  } = useTaskMutations({
+    tasks,
+    setTasks,
+    onMutated: handleMutated,
+    onAllStepsDone: handleAllStepsDonePrompt,
+    onTaskDeleted: handleCloseDetail,
+  });
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans">

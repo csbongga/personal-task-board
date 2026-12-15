@@ -1,29 +1,14 @@
 import { Step, Task, TaskStatus } from "@/lib/types";
-import { THAI_MONTHS_SHORT, formatThaiDate } from "@/lib/utils";
+import {
+  THAI_MONTHS_SHORT,
+  BangkokDateParts,
+  DueDateInfo,
+  getBangkokDateParts,
+  getDueDateInfo,
+} from "@/lib/utils";
 
-const BANGKOK_OFFSET_MS = 7 * 60 * 60 * 1000;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
-export interface BangkokDateParts {
-  year: number; // CE year
-  month: number; // 1..12
-  day: number; // 1..31
-  hours: number; // 0..23
-  minutes: number; // 0..59
-}
-
-export function getBangkokDateParts(dateInput: Date | string): BangkokDateParts | null {
-  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
-  if (isNaN(date.getTime())) return null;
-  const shifted = new Date(date.getTime() + BANGKOK_OFFSET_MS);
-  return {
-    year: shifted.getUTCFullYear(),
-    month: shifted.getUTCMonth() + 1,
-    day: shifted.getUTCDate(),
-    hours: shifted.getUTCHours(),
-    minutes: shifted.getUTCMinutes(),
-  };
-}
+export type { BangkokDateParts, DueDateInfo };
+export { getBangkokDateParts, getDueDateInfo };
 
 /**
  * แสดงวันเวลาแบบ พ.ศ. ในเขตเวลาประเทศไทย (Asia/Bangkok)
@@ -37,52 +22,6 @@ export function formatThaiDateTimeFullBE(dateInput: Date | string): string {
   const hh = String(parts.hours).padStart(2, "0");
   const mm = String(parts.minutes).padStart(2, "0");
   return `${parts.day} ${monthLabel} ${yearBE} เวลา ${hh}:${mm} น.`;
-}
-
-export interface DueDateInfo {
-  isoDate: string;
-  formattedDate: string;
-  diffDays: number; // negative = overdue, 0 = today, positive = upcoming
-  isOverdue: boolean;
-  overdueDays: number;
-  isDueToday: boolean;
-  isDueSoon: boolean;
-  sortTimestamp: number;
-}
-
-export function getDueDateInfo(
-  dueDateStr: string | null | undefined,
-  now: Date = new Date()
-): DueDateInfo | null {
-  if (!dueDateStr) return null;
-  const clean = dueDateStr.slice(0, 10);
-  const parts = clean.split("-");
-  if (parts.length !== 3) return null;
-
-  const year = parseInt(parts[0], 10);
-  const month = parseInt(parts[1], 10);
-  const day = parseInt(parts[2], 10);
-  if (isNaN(year) || isNaN(month) || isNaN(day) || month < 1 || month > 12) {
-    return null;
-  }
-
-  const today = getBangkokDateParts(now);
-  if (!today) return null;
-
-  const dueUtc = Date.UTC(year, month - 1, day);
-  const todayUtc = Date.UTC(today.year, today.month - 1, today.day);
-  const diffDays = Math.round((dueUtc - todayUtc) / MS_PER_DAY);
-
-  return {
-    isoDate: clean,
-    formattedDate: formatThaiDate(clean),
-    diffDays,
-    isOverdue: diffDays < 0,
-    overdueDays: diffDays < 0 ? Math.abs(diffDays) : 0,
-    isDueToday: diffDays === 0,
-    isDueSoon: diffDays >= 0 && diffDays <= 7,
-    sortTimestamp: dueUtc,
-  };
 }
 
 export function isSameBangkokMonth(

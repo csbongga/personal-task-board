@@ -32,7 +32,7 @@ export function AppHeader({ storageMode, rightAction }: AppHeaderProps) {
 
   return (
     <header className="sticky top-0 z-30 shrink-0 border-b border-slate-200/90 bg-white/85 dark:border-slate-800 dark:bg-slate-900/85 backdrop-blur-md">
-      <div className="w-full px-4 sm:px-6 lg:px-[24px] py-3">
+      <div className="w-full px-4 sm:px-6 lg:px-[24px] py-2 sm:py-3">
         {/* Top Row: Brand, Desktop Nav, Actions */}
         <div className="flex items-center justify-between gap-3">
           {/* Brand & Subtitle */}
@@ -104,7 +104,7 @@ export function AppHeader({ storageMode, rightAction }: AppHeaderProps) {
         {/* Mobile Navigation (< 768px): Full-width 2-button bar, easy to tap, never overflows */}
         <nav
           aria-label="เมนูหลักบนมือถือ"
-          className="md:hidden mt-2.5 grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70"
+          className="md:hidden mt-2 grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70"
         >
           {NAV_ITEMS.map((item) => {
             const active = item.isActive(pathname);
@@ -114,7 +114,7 @@ export function AppHeader({ storageMode, rightAction }: AppHeaderProps) {
                 key={item.href}
                 href={item.href}
                 aria-current={active ? "page" : undefined}
-                className={`flex items-center justify-center gap-2 min-h-[42px] px-3 py-2 rounded-lg text-sm transition-all ${
+                className={`flex items-center justify-center gap-2 min-h-[38px] px-3 py-1.5 rounded-lg text-sm transition-all ${
                   active
                     ? "bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 font-semibold shadow-sm ring-1 ring-slate-200/80 dark:ring-slate-700/80"
                     : "text-slate-600 dark:text-slate-400 font-medium hover:text-slate-900 dark:hover:text-slate-100"

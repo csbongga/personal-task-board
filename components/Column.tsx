@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useDroppable } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -17,6 +17,8 @@ export interface ColumnProps {
   onToggleNextStep: (task: Task, step: Step) => void;
   onMoveStatus: (task: Task, newStatus: TaskStatus) => void;
   defaultCollapsed?: boolean;
+  expandSignal?: { status: TaskStatus; seq: number } | null;
+  isHighlighted?: boolean;
 }
 
 export function Column({
@@ -25,14 +27,30 @@ export function Column({
   onOpenDetail,
   onToggleNextStep,
   onMoveStatus,
-  defaultCollapsed,
+  expandSignal,
+  isHighlighted = false,
 }: ColumnProps) {
   const [manualCollapsed, setManualCollapsed] = useState<boolean | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
 
   const isCollapsed =
     manualCollapsed !== null
       ? manualCollapsed
       : tasks.length === 0 || status === "done";
+
+  // Automatically expand and scroll into view when user clicks the top stat card for this status
+  useEffect(() => {
+    if (expandSignal && expandSignal.status === status) {
+      setManualCollapsed(false);
+      requestAnimationFrame(() => {
+        containerRef.current?.scrollIntoView({
+          behavior: "smooth",
+          inline: "center",
+          block: "nearest",
+        });
+      });
+    }
+  }, [expandSignal, status]);
 
   const { setNodeRef, isOver } = useDroppable({
     id: status,
@@ -42,6 +60,14 @@ export function Column({
     },
   });
 
+  const mergedRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      containerRef.current = node;
+      setNodeRef(node);
+    },
+    [setNodeRef]
+  );
+
   const config = STATUS_CONFIG[status];
   const taskIds = tasks.map((t) => t.id);
 
@@ -49,12 +75,15 @@ export function Column({
   if (isCollapsed) {
     return (
       <div
-        ref={setNodeRef}
+        ref={mergedRef}
         data-status={status}
+        data-collapsed="true"
         onClick={() => setManualCollapsed(false)}
         className={`relative flex w-14 shrink-0 h-full cursor-pointer select-none flex-col items-center rounded-2xl border bg-slate-100/90 py-4 transition-all hover:bg-slate-200/70 dark:bg-slate-900/60 dark:hover:bg-slate-800/60 ${
           isOver
             ? "border-blue-500 ring-2 ring-blue-500/50 bg-blue-50/40 dark:bg-blue-950/40"
+            : isHighlighted
+            ? "border-blue-500 ring-2 ring-blue-500/60"
             : "border-slate-200/90 dark:border-slate-800"
         }`}
         title={`คลิกเพื่อกางคอลัมน์ "${config.label}"`}
@@ -93,13 +122,16 @@ export function Column({
   // Expanded Column
   return (
     <div
-      ref={setNodeRef}
+      ref={mergedRef}
       data-status={status}
-      className={`flex-1 min-w-[220px] xl:min-w-[260px] h-full max-h-full flex flex-col rounded-2xl border bg-slate-100/70 p-3 transition-colors overflow-hidden dark:bg-slate-900/40 ${
+      data-collapsed="false"
+      className={`flex-1 min-w-[220px] xl:min-w-[260px] h-full max-h-full flex flex-col rounded-2xl border bg-slate-100/70 p-3 transition-all overflow-hidden dark:bg-slate-900/40 ${
         config.headerClass
       } ${
         isOver
           ? "border-blue-500 ring-2 ring-blue-500/40 bg-blue-50/30 dark:bg-blue-950/30"
+          : isHighlighted
+          ? "border-blue-500 ring-2 ring-blue-500/60 shadow-md"
           : "border-slate-200/80 dark:border-slate-800"
       }`}
     >

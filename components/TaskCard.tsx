@@ -11,7 +11,7 @@ import {
   CATEGORY_CONFIG,
   STATUS_CONFIG,
 } from "@/lib/types";
-import { formatThaiDate, getDueDateStatus } from "@/lib/utils";
+import { getDueDateInfo, getWaitingDays } from "@/lib/utils";
 import {
   MoreHorizontal,
   Check,
@@ -88,15 +88,19 @@ export function TaskCard({
       };
     }, [task.steps]);
 
-  // Due date status
-  const dueStatus = getDueDateStatus(task.due_date, task.status);
+  // Due date info & waiting days (Bangkok timezone)
+  const dueInfo = useMemo(() => getDueDateInfo(task.due_date), [task.due_date]);
+  const waitingDays = useMemo(
+    () => getWaitingDays(task),
+    [task.status, task.activities, task.created_at]
+  );
 
   return (
     <div
       ref={setNodeRef}
       style={style}
       onClick={() => onOpenDetail(task)}
-      className={`group relative rounded-2xl p-4 text-left shadow-sm transition-all hover:shadow-md cursor-pointer ${
+      className={`group relative rounded-2xl p-3.5 sm:p-4 text-left shadow-sm transition-all hover:shadow-md cursor-pointer ${
         categoryConf.cardClass
       } ${
         isDragging
@@ -104,34 +108,38 @@ export function TaskCard({
           : "hover:brightness-[0.98] dark:hover:brightness-110"
       }`}
     >
-      {/* Top Bar: Category badge, Priority, Drag handle, and Menu */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
+      {/* Top Bar: Category badge & Priority on ONE single non-wrapping line + controls */}
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex flex-nowrap items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
           {/* Category Badge */}
           <span
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-0.5 text-xs font-medium ${categoryConf.badgeClass}`}
+            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium min-w-0 shrink whitespace-nowrap ${categoryConf.badgeClass}`}
+            title={categoryConf.label}
           >
-            <span className={`h-1.5 w-1.5 rounded-full ${categoryConf.dotClass}`} />
-            {categoryConf.label}
+            <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${categoryConf.dotClass}`} />
+            <span className="truncate">{categoryConf.shortLabel}</span>
           </span>
 
-          {/* High Priority Badge */}
+          {/* High Priority Badge (same line, never wraps) */}
           {task.priority === 1 && (
-            <span className="inline-flex items-center rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-900/80 dark:bg-rose-950/60 dark:text-rose-300">
-              ด่วน/สำคัญสูง
+            <span
+              className="inline-flex shrink-0 whitespace-nowrap items-center rounded-lg border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[11px] font-semibold text-rose-700 dark:border-rose-900/80 dark:bg-rose-950/60 dark:text-rose-300"
+              title="ความสำคัญสูง / ด่วน"
+            >
+              ด่วน
             </span>
           )}
         </div>
 
         {/* Action Controls: Drag Handle + Move Menu */}
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-0.5 shrink-0">
           {/* Drag Handle for desktop/touch */}
           {isSortable && (
             <div
               {...attributes}
               {...listeners}
               onClick={(e) => e.stopPropagation()}
-              className="flex min-h-[44px] min-w-[36px] cursor-grab items-center justify-center text-slate-300 hover:text-slate-600 active:cursor-grabbing dark:text-slate-600 dark:hover:text-slate-300"
+              className="flex min-h-[36px] min-w-[28px] md:min-h-[32px] md:min-w-[26px] cursor-grab items-center justify-center text-slate-300 hover:text-slate-600 active:cursor-grabbing dark:text-slate-600 dark:hover:text-slate-300"
               title="ลากเพื่อเปลี่ยนลำดับหรือสถานะ"
               aria-label="ลากเพื่อเปลี่ยนลำดับ"
             >
@@ -145,7 +153,7 @@ export function TaskCard({
               <button
                 type="button"
                 onClick={(e) => e.stopPropagation()}
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                className="flex min-h-[36px] min-w-[36px] md:min-h-[32px] md:min-w-[32px] items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 aria-label="เปลี่ยนสถานะงาน"
                 title="เปลี่ยนสถานะงาน"
               >
@@ -190,8 +198,11 @@ export function TaskCard({
         </div>
       </div>
 
-      {/* Task Title */}
-      <h3 className="mt-2 text-[15px] sm:text-base font-bold leading-snug text-slate-900 dark:text-slate-100 line-clamp-2">
+      {/* Task Title (max 2 lines with ellipsis) */}
+      <h3
+        title={task.title}
+        className="mt-1.5 text-[15px] sm:text-base font-bold leading-snug text-slate-900 dark:text-slate-100 line-clamp-2 break-words"
+      >
         {task.title}
       </h3>
 
@@ -199,9 +210,23 @@ export function TaskCard({
       <div className="mt-3">
         {task.status === "waiting" ? (
           <div className="rounded-xl border border-amber-300/80 bg-white/95 dark:bg-slate-900/90 p-3 text-amber-950 dark:border-amber-900/60 dark:text-amber-200 shadow-sm">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400">
-              <Clock className="h-3.5 w-3.5 shrink-0" />
-              <span>รอผล / ค้างพิจารณา</span>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400 min-w-0">
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">รอผล / ค้างพิจารณา</span>
+              </div>
+              {waitingDays !== null && (
+                <span
+                  data-testid="waiting-days-badge"
+                  className={`inline-flex shrink-0 whitespace-nowrap items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                    waitingDays > 60
+                      ? "border-orange-300 bg-orange-100 text-orange-800 dark:border-orange-700 dark:bg-orange-950/80 dark:text-orange-300"
+                      : "border-amber-200/80 bg-amber-50/90 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300"
+                  }`}
+                >
+                  รอมา {waitingDays} วัน
+                </span>
+              )}
             </div>
             <div className="mt-1 text-sm font-bold leading-tight">
               ⏳ {task.waiting_for || "รอผลพิจารณา"}
@@ -272,30 +297,44 @@ export function TaskCard({
       )}
 
       {/* Footer Info: Due Date & Note indicator */}
-      {(task.due_date || task.note) && (
+      {(dueInfo || task.note) && (
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2.5 text-xs dark:border-slate-800/80">
           {/* Due date badge */}
-          {task.due_date ? (
-            <div
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 font-medium ${
-                dueStatus === "overdue"
-                  ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300"
-                  : dueStatus === "soon"
-                  ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300"
-                  : "border-slate-200 bg-white/90 text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400"
-              }`}
-            >
-              {dueStatus === "overdue" ? (
-                <AlertCircle className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
-              ) : dueStatus === "soon" ? (
-                <Clock className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+          {dueInfo ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {task.status !== "done" && dueInfo.isOverdue ? (
+                <>
+                  <span
+                    data-testid="overdue-badge"
+                    className="inline-flex items-center gap-1 rounded-lg border border-rose-600 bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white shadow-sm dark:border-rose-700 dark:bg-rose-600/90"
+                  >
+                    <AlertCircle className="h-3 w-3 shrink-0" />
+                    <span>เลยกำหนด {dueInfo.overdueDays} วัน</span>
+                  </span>
+                  <span className="text-[11px] font-medium text-rose-700 dark:text-rose-300">
+                    ({dueInfo.formattedDate})
+                  </span>
+                </>
+              ) : task.status !== "done" && dueInfo.isDueUrgent ? (
+                <div
+                  data-testid="due-soon-badge"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-2 py-0.5 font-semibold text-orange-700 dark:border-orange-800 dark:bg-orange-950/60 dark:text-orange-300"
+                >
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-orange-600 dark:text-orange-400" />
+                  <span>
+                    {dueInfo.formattedDate}
+                    {dueInfo.isDueToday ? " (วันนี้)" : ""}
+                  </span>
+                </div>
               ) : (
-                <Calendar className="h-3.5 w-3.5 text-slate-500" />
+                <div
+                  data-testid="due-normal-badge"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white/90 px-2 py-0.5 font-medium text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300"
+                >
+                  <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
+                  <span>{dueInfo.formattedDate}</span>
+                </div>
               )}
-              <span>
-                {dueStatus === "overdue" ? "เลยกำหนด " : dueStatus === "soon" ? "ใกล้ครบ " : "ครบ "}
-                {formatThaiDate(task.due_date)}
-              </span>
             </div>
           ) : (
             <div />

@@ -24,6 +24,39 @@ interface BeforeInstallPromptEvent extends Event {
 
 // Keep a module-level reference in case the event fires before component re-renders
 let globalDeferredPrompt: BeforeInstallPromptEvent | null = null;
+// Ensure Service Worker registration only runs once per page session
+let swRegistrationStarted = false;
+
+async function registerServiceWorkerSafely(): Promise<void> {
+  if (swRegistrationStarted) return;
+  if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+  // Service Workers require HTTPS or localhost; skip silently in insecure/sandbox contexts
+  if (!window.isSecureContext) return;
+
+  swRegistrationStarted = true;
+
+  try {
+    // Pre-flight check /sw.js before invoking navigator.serviceWorker.register().
+    // If the host redirects (e.g. auth wall), returns HTML, or blocks the script,
+    // aborting here prevents Chromium's native "An unknown error occurred when fetching the script" console error.
+    const res = await fetch("/sw.js", {
+      method: "GET",
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    const contentType = (res.headers.get("content-type") || "").toLowerCase();
+    if (!res.ok || res.redirected || !contentType.includes("javascript")) {
+      return;
+    }
+
+    await navigator.serviceWorker.register("/sw.js", {
+      scope: "/",
+      updateViaCache: "none",
+    });
+  } catch {
+    // Ignore registration errors gracefully (install guide button remains fully usable)
+  }
+}
 
 export function InstallPwaPrompt() {
   const [deferredPrompt, setDeferredPrompt] =
@@ -37,11 +70,14 @@ export function InstallPwaPrompt() {
   useEffect(() => {
     setMounted(true);
 
-    // Register Service Worker for PWA installability
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {
-        // Ignore service worker registration errors in dev
-      });
+    // Register Service Worker safely after window load (once per session) for PWA installability
+    const triggerSwRegistration = () => {
+      void registerServiceWorkerSafely();
+    };
+    if (document.readyState === "complete") {
+      triggerSwRegistration();
+    } else {
+      window.addEventListener("load", triggerSwRegistration, { once: true });
     }
 
     // Check if already installed (standalone mode)
@@ -90,6 +126,7 @@ export function InstallPwaPrompt() {
     window.addEventListener("appinstalled", handleAppInstalled);
 
     return () => {
+      window.removeEventListener("load", triggerSwRegistration);
       window.removeEventListener(
         "beforeinstallprompt",
         handleBeforeInstallPrompt
