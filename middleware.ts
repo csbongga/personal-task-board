@@ -4,7 +4,7 @@ export function middleware(request: NextRequest) {
   const requiredPin = process.env.ACCESS_PIN?.trim();
   const { pathname } = request.nextUrl;
 
-  // Exempt read-only summary API (protected by its own BOARD_API_KEY)
+  // Exempt read-only summary API (protected by its own SUMMARY_KEY)
   if (pathname === "/api/summary") {
     return NextResponse.next();
   }
@@ -48,7 +48,7 @@ export const config = {
   matcher: [
     /*
      * Match all request paths except:
-     * - api/summary (read-only summary API authenticated via BOARD_API_KEY)
+     * - api/summary (read-only summary API authenticated via SUMMARY_KEY)
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico, icon.png (favicons)

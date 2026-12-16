@@ -1,6 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getLocalBoardData } from "@/lib/local-store";
+import {
+  buildBoardSummary,
+  formatSummaryPlainText,
+  formatThaiDateTimeFullBE,
+  isSameBangkokMonth,
+} from "@/lib/summary";
 import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase/server";
 import {
   DESKTOP_COLUMNS,
@@ -11,12 +17,16 @@ import {
   TaskPriority,
   TaskStatus,
 } from "@/lib/types";
-import { getBangkokDateParts } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const RESPONSE_HEADERS = {
+const TEXT_HEADERS = {
+  "Content-Type": "text/plain; charset=utf-8",
+  "Cache-Control": "no-store",
+};
+
+const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
   "Cache-Control": "no-store",
 };
@@ -29,10 +39,6 @@ const COLUMN_SORT_ORDER: Record<TaskStatus, number> = DESKTOP_COLUMNS.reduce(
   {} as Record<TaskStatus, number>
 );
 
-/**
- * Formats a Date or ISO timestamp into an ISO-8601 string in Thailand timezone (+07:00).
- * Example: "2026-12-15T15:02:10+07:00"
- */
 function toThaiIsoString(dateInput: Date | string): string {
   const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
   if (isNaN(date.getTime())) return "";
@@ -46,18 +52,10 @@ function toThaiIsoString(dateInput: Date | string): string {
   return `${yyyy}-${mm}-${dd}T${hh}:${min}:${ss}+07:00`;
 }
 
-function isSameBangkokMonth(
-  dateStr: string | null | undefined,
-  now: Date
+function isValidKey(
+  provided: string | null,
+  expected: string | undefined
 ): boolean {
-  if (!dateStr) return false;
-  const target = getBangkokDateParts(dateStr);
-  const current = getBangkokDateParts(now);
-  if (!target || !current) return false;
-  return target.year === current.year && target.month === current.month;
-}
-
-function isValidApiKey(provided: string | null, expected: string | undefined): boolean {
   const cleanExpected = expected?.trim();
   const cleanProvided = provided?.trim();
   if (!cleanExpected || !cleanProvided) return false;
@@ -121,95 +119,122 @@ async function readBoardTasksReadOnly(): Promise<Task[]> {
   return localData.tasks || [];
 }
 
+function buildJsonPayload(tasks: Task[], now: Date) {
+  const doingCount = tasks.filter((t) => t.status === "doing").length;
+  const polishCount = tasks.filter((t) => t.status === "polish").length;
+  const waitingCount = tasks.filter((t) => t.status === "waiting").length;
+  const todoCount = tasks.filter((t) => t.status === "todo").length;
+
+  const doneThisMonthTasks = tasks.filter(
+    (t) =>
+      t.status === "done" &&
+      isSameBangkokMonth(t.updated_at || t.created_at, now)
+  );
+  const doneThisMonthIds = new Set(doneThisMonthTasks.map((t) => t.id));
+
+  const includedTasks = tasks
+    .filter((t) => t.status !== "done" || doneThisMonthIds.has(t.id))
+    .sort((a, b) => {
+      const colDiff =
+        (COLUMN_SORT_ORDER[a.status] ?? 99) -
+        (COLUMN_SORT_ORDER[b.status] ?? 99);
+      if (colDiff !== 0) return colDiff;
+      return a.position - b.position;
+    });
+
+  const cards = includedTasks.map((task) => {
+    const sortedSteps = [...(task.steps || [])].sort(
+      (a, b) => a.position - b.position
+    );
+    const totalSteps = sortedSteps.length;
+    const doneSteps = sortedSteps.filter((s) => s.done).length;
+    const progressPercent =
+      totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
+    const nextStepObj = sortedSteps.find((s) => !s.done) || null;
+    const updatedSource = task.updated_at || task.created_at;
+
+    return {
+      id: task.id,
+      title: task.title,
+      column: STATUS_CONFIG[task.status]?.label || task.status,
+      priority: PRIORITY_CONFIG[task.priority]?.label || String(task.priority),
+      dueDate: task.due_date || null,
+      progressPercent,
+      nextStep: nextStepObj ? nextStepObj.title : null,
+      waitingNote: task.waiting_for?.trim() || null,
+      subtasks: sortedSteps.map((s) => ({
+        text: s.title,
+        done: Boolean(s.done),
+      })),
+      completedAt:
+        task.status === "done" ? toThaiIsoString(updatedSource) : null,
+      updatedAt: toThaiIsoString(updatedSource),
+    };
+  });
+
+  return {
+    generatedAt: toThaiIsoString(now),
+    counts: {
+      กำลังทำ: doingCount,
+      ปรับปรุง: polishCount,
+      รอผล: waitingCount,
+      ยังไม่เริ่ม: todoCount,
+      เสร็จเดือนนี้: doneThisMonthTasks.length,
+    },
+    cards,
+  };
+}
+
 export async function GET(request: NextRequest) {
   const providedKey = request.nextUrl.searchParams.get("key");
-  const expectedKey = process.env.BOARD_API_KEY;
+  const wantJson =
+    request.nextUrl.searchParams.get("format")?.toLowerCase() === "json";
 
-  if (!isValidApiKey(providedKey, expectedKey)) {
-    return NextResponse.json(
-      { error: "Unauthorized" },
-      { status: 401, headers: RESPONSE_HEADERS }
-    );
+  if (!isValidKey(providedKey, process.env.SUMMARY_KEY)) {
+    if (wantJson) {
+      return NextResponse.json(
+        { error: "Unauthorized" },
+        { status: 401, headers: JSON_HEADERS }
+      );
+    }
+    return new NextResponse("Unauthorized", {
+      status: 401,
+      headers: TEXT_HEADERS,
+    });
   }
 
   try {
     const now = new Date();
     const tasks = await readBoardTasksReadOnly();
 
-    const doingCount = tasks.filter((t) => t.status === "doing").length;
-    const polishCount = tasks.filter((t) => t.status === "polish").length;
-    const waitingCount = tasks.filter((t) => t.status === "waiting").length;
-    const todoCount = tasks.filter((t) => t.status === "todo").length;
-
-    const doneThisMonthTasks = tasks.filter(
-      (t) =>
-        t.status === "done" &&
-        isSameBangkokMonth(t.updated_at || t.created_at, now)
-    );
-    const doneThisMonthIds = new Set(doneThisMonthTasks.map((t) => t.id));
-
-    // Include all non-done columns + done cards completed in the current month only
-    const includedTasks = tasks
-      .filter((t) => t.status !== "done" || doneThisMonthIds.has(t.id))
-      .sort((a, b) => {
-        const colDiff =
-          (COLUMN_SORT_ORDER[a.status] ?? 99) -
-          (COLUMN_SORT_ORDER[b.status] ?? 99);
-        if (colDiff !== 0) return colDiff;
-        return a.position - b.position;
+    if (wantJson) {
+      const payload = buildJsonPayload(tasks, now);
+      return new NextResponse(JSON.stringify(payload), {
+        status: 200,
+        headers: JSON_HEADERS,
       });
+    }
 
-    const cards = includedTasks.map((task) => {
-      const sortedSteps = [...(task.steps || [])].sort(
-        (a, b) => a.position - b.position
-      );
-      const totalSteps = sortedSteps.length;
-      const doneSteps = sortedSteps.filter((s) => s.done).length;
-      const progressPercent =
-        totalSteps > 0 ? Math.round((doneSteps / totalSteps) * 100) : 0;
-      const nextStepObj = sortedSteps.find((s) => !s.done) || null;
-      const updatedSource = task.updated_at || task.created_at;
+    // Reuse the exact same shared summary engine & plain-text formatter as /summary ("คัดลอกสรุป")
+    const summary = buildBoardSummary(tasks, now);
+    const updatedAtLabel = formatThaiDateTimeFullBE(now);
+    const plainText = formatSummaryPlainText(summary, updatedAtLabel);
 
-      return {
-        id: task.id,
-        title: task.title,
-        column: STATUS_CONFIG[task.status]?.label || task.status,
-        priority: PRIORITY_CONFIG[task.priority]?.label || String(task.priority),
-        dueDate: task.due_date || null,
-        progressPercent,
-        nextStep: nextStepObj ? nextStepObj.title : null,
-        waitingNote: task.waiting_for?.trim() || null,
-        subtasks: sortedSteps.map((s) => ({
-          text: s.title,
-          done: Boolean(s.done),
-        })),
-        completedAt:
-          task.status === "done" ? toThaiIsoString(updatedSource) : null,
-        updatedAt: toThaiIsoString(updatedSource),
-      };
-    });
-
-    const payload = {
-      generatedAt: toThaiIsoString(now),
-      counts: {
-        กำลังทำ: doingCount,
-        ปรับปรุง: polishCount,
-        รอผล: waitingCount,
-        ยังไม่เริ่ม: todoCount,
-        เสร็จเดือนนี้: doneThisMonthTasks.length,
-      },
-      cards,
-    };
-
-    return new NextResponse(JSON.stringify(payload), {
+    return new NextResponse(plainText, {
       status: 200,
-      headers: RESPONSE_HEADERS,
+      headers: TEXT_HEADERS,
     });
   } catch (err) {
-    console.error("[API /api/summary] Failed to read board data:", err);
-    return NextResponse.json(
-      { error: "Failed to load board summary" },
-      { status: 500, headers: RESPONSE_HEADERS }
-    );
+    console.error("[API /api/summary] Failed to generate summary:", err);
+    if (wantJson) {
+      return NextResponse.json(
+        { error: "Failed to generate summary" },
+        { status: 500, headers: JSON_HEADERS }
+      );
+    }
+    return new NextResponse("Failed to generate summary", {
+      status: 500,
+      headers: TEXT_HEADERS,
+    });
   }
 }
