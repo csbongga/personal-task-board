@@ -34,6 +34,19 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      {
+        source: "/api/widget",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-store",
+          },
+          {
+            key: "Access-Control-Allow-Origin",
+            value: "*",
+          },
+        ],
+      },
     ];
   },
 };

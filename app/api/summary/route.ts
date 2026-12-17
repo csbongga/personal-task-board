@@ -1,20 +1,18 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { getLocalBoardData } from "@/lib/local-store";
+import { readBoardTasksReadOnly } from "@/lib/board-reader";
 import {
   buildBoardSummary,
   formatSummaryPlainText,
   formatThaiDateTimeFullBE,
   isSameBangkokMonth,
+  toThaiIsoString,
 } from "@/lib/summary";
-import { getSupabaseAdmin, isSupabaseConfigured } from "@/lib/supabase/server";
 import {
   DESKTOP_COLUMNS,
   PRIORITY_CONFIG,
   STATUS_CONFIG,
-  Step,
   Task,
-  TaskPriority,
   TaskStatus,
 } from "@/lib/types";
 
@@ -39,19 +37,6 @@ const COLUMN_SORT_ORDER: Record<TaskStatus, number> = DESKTOP_COLUMNS.reduce(
   {} as Record<TaskStatus, number>
 );
 
-function toThaiIsoString(dateInput: Date | string): string {
-  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
-  if (isNaN(date.getTime())) return "";
-  const shifted = new Date(date.getTime() + 7 * 60 * 60 * 1000);
-  const yyyy = shifted.getUTCFullYear();
-  const mm = String(shifted.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(shifted.getUTCDate()).padStart(2, "0");
-  const hh = String(shifted.getUTCHours()).padStart(2, "0");
-  const min = String(shifted.getUTCMinutes()).padStart(2, "0");
-  const ss = String(shifted.getUTCSeconds()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}T${hh}:${min}:${ss}+07:00`;
-}
-
 function isValidKey(
   provided: string | null,
   expected: string | undefined
@@ -65,58 +50,6 @@ function isValidKey(
   if (a.length !== b.length) return false;
 
   return timingSafeEqual(a, b);
-}
-
-/**
- * Strictly read-only fetch of tasks and steps directly from Supabase
- * (never triggers auto-seeding or any database write).
- */
-async function readBoardTasksReadOnly(): Promise<Task[]> {
-  if (isSupabaseConfigured()) {
-    const supabase = getSupabaseAdmin();
-    const [tasksRes, stepsRes] = await Promise.all([
-      supabase.from("tasks").select("*").order("position", { ascending: true }),
-      supabase.from("steps").select("*").order("position", { ascending: true }),
-    ]);
-
-    if (tasksRes.error) {
-      throw tasksRes.error;
-    }
-    if (stepsRes.error) {
-      throw stepsRes.error;
-    }
-
-    const stepsByTask = new Map<string, Step[]>();
-    for (const s of (stepsRes.data || []) as Step[]) {
-      const list = stepsByTask.get(s.task_id) || [];
-      list.push(s);
-      stepsByTask.set(s.task_id, list);
-    }
-
-    return (tasksRes.data || []).map((t) => {
-      const taskSteps = (stepsByTask.get(t.id) || []).sort(
-        (a, b) => a.position - b.position
-      );
-      return {
-        id: t.id,
-        title: t.title,
-        category: t.category,
-        status: t.status as TaskStatus,
-        waiting_for: t.waiting_for,
-        priority: t.priority as TaskPriority,
-        due_date: t.due_date,
-        note: t.note,
-        position: t.position,
-        created_at: t.created_at,
-        updated_at: t.updated_at,
-        steps: taskSteps,
-      };
-    });
-  }
-
-  // Fallback for local development without Supabase env vars
-  const localData = await getLocalBoardData();
-  return localData.tasks || [];
 }
 
 function buildJsonPayload(tasks: Task[], now: Date) {

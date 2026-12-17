@@ -5,10 +5,28 @@ import {
   DueDateInfo,
   getBangkokDateParts,
   getDueDateInfo,
+  getWaitingDays,
 } from "@/lib/utils";
 
 export type { BangkokDateParts, DueDateInfo };
 export { getBangkokDateParts, getDueDateInfo };
+
+/**
+ * แปลง Date หรือ ISO string เป็นรูปแบบ ISO-8601 เวลาไทย (+07:00)
+ * ตัวอย่าง: "2026-12-17T08:52:00+07:00"
+ */
+export function toThaiIsoString(dateInput: Date | string): string {
+  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (isNaN(date.getTime())) return "";
+  const shifted = new Date(date.getTime() + 7 * 60 * 60 * 1000);
+  const yyyy = shifted.getUTCFullYear();
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(shifted.getUTCDate()).padStart(2, "0");
+  const hh = String(shifted.getUTCHours()).padStart(2, "0");
+  const min = String(shifted.getUTCMinutes()).padStart(2, "0");
+  const ss = String(shifted.getUTCSeconds()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}:${ss}+07:00`;
+}
 
 /**
  * แสดงวันเวลาแบบ พ.ศ. ในเขตเวลาประเทศไทย (Asia/Bangkok)
@@ -457,4 +475,75 @@ export function formatSummaryPlainText(
   }
 
   return lines.join("\n");
+}
+
+export interface WidgetTodoItem {
+  id: string;
+  title: string;
+  urgent: boolean;
+  status: "doing" | "polish" | "todo";
+  next: string | null;
+  percent: number;
+  dueDate: string | null;
+}
+
+export interface WidgetWaitingItem {
+  id: string;
+  title: string;
+  urgent: boolean;
+  note: string;
+  days: number;
+}
+
+export interface WidgetPayload {
+  updatedAt: string;
+  counts: {
+    todo: number;
+    waiting: number;
+    doneThisMonth: number;
+    total: number;
+  };
+  todo: WidgetTodoItem[];
+  waiting: WidgetWaitingItem[];
+}
+
+/**
+ * สร้าง JSON payload แบบกระชับสำหรับ /api/widget โดยใช้ตรรกะเรียงลำดับชุดเดียวกับ /summary
+ * ไม่รวมฟิลด์บันทึกส่วนตัว (note) หรือประวัติกิจกรรม (activities)
+ */
+export function buildWidgetPayload(
+  tasks: Task[],
+  now: Date = new Date()
+): WidgetPayload {
+  const summary = buildBoardSummary(tasks, now);
+
+  const todo: WidgetTodoItem[] = summary.actionableItems.map((item) => ({
+    id: item.task.id,
+    title: item.task.title,
+    urgent: item.task.priority === 1,
+    status: item.task.status as "doing" | "polish" | "todo",
+    next: item.nextStep ? item.nextStep.title : null,
+    percent: item.percent,
+    dueDate: item.task.due_date || null,
+  }));
+
+  const waiting: WidgetWaitingItem[] = summary.waitingItems.map((item) => ({
+    id: item.task.id,
+    title: item.task.title,
+    urgent: item.isUrgent,
+    note: item.waitingText,
+    days: getWaitingDays(item.task, now) ?? 0,
+  }));
+
+  return {
+    updatedAt: toThaiIsoString(now),
+    counts: {
+      todo: summary.actionableCount,
+      waiting: summary.waitingCount,
+      doneThisMonth: summary.doneThisMonthCount,
+      total: summary.totalCount,
+    },
+    todo,
+    waiting,
+  };
 }

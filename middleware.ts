@@ -4,8 +4,8 @@ export function middleware(request: NextRequest) {
   const requiredPin = process.env.ACCESS_PIN?.trim();
   const { pathname } = request.nextUrl;
 
-  // Exempt read-only summary API (protected by its own SUMMARY_KEY)
-  if (pathname === "/api/summary") {
+  // Exempt read-only API endpoints (/api/summary uses SUMMARY_KEY, /api/widget is public read-only)
+  if (pathname === "/api/summary" || pathname === "/api/widget") {
     return NextResponse.next();
   }
 
@@ -49,6 +49,7 @@ export const config = {
     /*
      * Match all request paths except:
      * - api/summary (read-only summary API authenticated via SUMMARY_KEY)
+     * - api/widget (public read-only widget JSON endpoint)
      * - _next/static (static files)
      * - _next/image (image optimization files)
      * - favicon.ico, icon.png (favicons)
@@ -56,6 +57,6 @@ export const config = {
      * - robots.txt, sitemap.xml
      * - Static asset files (.png, .jpg, .svg, etc.)
      */
-    "/((?!api/summary$|_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|robots.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!api/summary$|api/widget$|_next/static|_next/image|favicon.ico|sw.js|manifest.webmanifest|robots.txt|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
