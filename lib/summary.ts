@@ -1,4 +1,4 @@
-import { Step, Task, TaskStatus } from "@/lib/types";
+import { Step, Task, TaskCategory, TaskStatus } from "@/lib/types";
 import {
   THAI_MONTHS_SHORT,
   BangkokDateParts,
@@ -480,6 +480,7 @@ export function formatSummaryPlainText(
 export interface WidgetTodoItem {
   id: string;
   title: string;
+  category: TaskCategory;
   urgent: boolean;
   status: "doing" | "polish" | "todo";
   next: string | null;
@@ -490,6 +491,7 @@ export interface WidgetTodoItem {
 export interface WidgetWaitingItem {
   id: string;
   title: string;
+  category: TaskCategory;
   urgent: boolean;
   note: string;
   days: number;
@@ -520,6 +522,7 @@ export function buildWidgetPayload(
   const todo: WidgetTodoItem[] = summary.actionableItems.map((item) => ({
     id: item.task.id,
     title: item.task.title,
+    category: item.task.category,
     urgent: item.task.priority === 1,
     status: item.task.status as "doing" | "polish" | "todo",
     next: item.nextStep ? item.nextStep.title : null,
@@ -530,6 +533,7 @@ export function buildWidgetPayload(
   const waiting: WidgetWaitingItem[] = summary.waitingItems.map((item) => ({
     id: item.task.id,
     title: item.task.title,
+    category: item.task.category,
     urgent: item.isUrgent,
     note: item.waitingText,
     days: getWaitingDays(item.task, now) ?? 0,
